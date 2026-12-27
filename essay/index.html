@@ -484,6 +484,23 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+/* ---- 熟悉分類（不熟／熟・有用／熟・沒什麼用） ---- */
+.tier-block { margin-bottom: 56px; }
+.tier-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 22px; border-radius: 12px; background: var(--surface-2); border-left: 5px solid var(--tier-c); scroll-margin-top: 20px; }
+.tier-head h2 { margin: 0; font-size: 1.3rem; color: var(--ink); }
+.tier-head .tier-desc { font-size: 0.8rem; color: var(--ink-faint); flex-basis: 100%; }
+.tier-empty { font-size: 0.88rem; color: var(--ink-faint); padding: 4px 4px 0; margin: 0; }
+.tier-new { --tier-c: #c0563b; } .tier-useful { --tier-c: #2f7a47; } .tier-meh { --tier-c: #8a8f96; }
+.tier-block .category h2 { font-size: 1.02rem; }
+.nav-list li.nav-tier a { font-weight: 700; color: var(--ink); margin-top: 8px; border-left: 4px solid var(--tier-c); border-radius: 4px 8px 8px 4px; }
+.nav-list li.nav-tier:first-child a { margin-top: 0; }
+.nav-list li.nav-sub a { padding-left: 22px; font-size: 0.8rem; }
+.tier-pick { display: flex; gap: 3px; margin-top: 6px; font-weight: 500; }
+.tier-pick button { font: inherit; font-size: 0.68rem; line-height: 1; padding: 5px 7px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--ink-faint); cursor: pointer; white-space: nowrap; }
+.tier-pick button:hover { color: var(--ink); }
+.tier-pick button.on { background: var(--tier-c); border-color: var(--tier-c); color: #fff; }
+.tier-toast { white-space: nowrap; max-width: 92vw; position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 9px 14px; border-radius: 999px; font-size: 0.85rem; z-index: 9999; display: flex; gap: 12px; align-items: center; box-shadow: var(--shadow); }
+.tier-toast button { font: inherit; background: none; border: none; color: inherit; text-decoration: underline; cursor: pointer; padding: 0; }
 
 /* ---- Study mode toggle (sidebar) ---- */
 .study-toggle-btn {
@@ -1128,6 +1145,25 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
   const navList = document.getElementById('navList');
   const emptyState = document.getElementById('emptyState');
 
+  // ---- 熟悉分類：存在這台裝置（essay.tier.v1，會跟著備份）；沒標過的（含新加入的字）都算「不熟」 ----
+  const TIER_KEY = 'essay.tier.v1';
+  const TIERS = [
+    { id: 'new', name: '不熟', short: '不熟', desc: '還沒背熟的字；新加入的字都會先放在這裡。背熟了就點字下面的「有用」或「沒用」。' },
+    { id: 'useful', name: '熟・有用', short: '有用', desc: '已經會了，而且寫作文用得到，考前拿來複習。' },
+    { id: 'meh', name: '熟・沒什麼用', short: '沒用', desc: '已經會了，但寫作文不太會用到。' }
+  ];
+  let tierMap = {};
+  try { tierMap = JSON.parse(localStorage.getItem(TIER_KEY) || '{}') || {}; } catch (e) { tierMap = {}; }
+  const tierKey = w => String(w || '').trim().toLowerCase();
+  function tierOf(w) { const t = tierMap[tierKey(w)]; return t === 'useful' || t === 'meh' ? t : 'new'; }
+  function setTier(w, t) {
+    const k = tierKey(w);
+    if (t === 'new') delete tierMap[k]; else tierMap[k] = t;
+    try { localStorage.setItem(TIER_KEY, JSON.stringify(tierMap)); } catch (e) {}
+  }
+  window.essayTierOf = tierOf;
+  window.ESSAY_TIERS = TIERS;
+
   document.getElementById('docTitle').textContent = '英文作文單字與句型庫';
   document.getElementById('lastUpdated').textContent = data.lastUpdated;
 
@@ -1225,35 +1261,29 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
   // same helpers instead of duplicating them.
   window.speakBtnHtml = speakBtnHtml;
 
-  // Build nav
-  data.categories.forEach((cat, i) => {
-    const li = document.createElement('li');
-    const a = document.createElement('a');
-    a.href = '#cat-' + i;
-    a.dataset.target = 'cat-' + i;
-    a.innerHTML = '<span>' + escapeHtml(cat.name) + '</span><span class="nav-count">' + cat.rows.length + '</span>';
-    li.appendChild(a);
-    navList.appendChild(li);
-  });
-  const sbLi = document.createElement('li');
-  sbLi.innerHTML = '<a href="#cat-sentence-bank" data-target="cat-sentence-bank"><span>Sentence Bank（高分句型）</span><span class="nav-count">' + data.sentenceBank.length + '</span></a>';
-  navList.appendChild(sbLi);
-
-  // Build content
-  data.categories.forEach((cat, i) => {
-    const section = document.createElement('section');
-    section.className = 'category';
-    section.id = 'cat-' + i;
-
+  function rowHtml(r, i, j) {
+    const t = tierOf(r[0]);
+    return `
+              <tr class="row" data-idx="c${i}-${j}" data-search="${escapeHtml((r[0]+' '+r[3]+' '+r[4]+' '+(r[5]||'')).toLowerCase())}">
+                <td class="word"><span data-field="word">${escapeHtml(r[0])}</span> ${speakBtnHtml(r[0])}
+                  <div class="tier-pick" data-w="${escapeHtml(r[0])}">${TIERS.map(x => `<button type="button" class="tier-${x.id}${x.id === t ? ' on' : ''}" data-tier="${x.id}" title="移到「${x.name}」">${x.short}</button>`).join('')}</div></td>
+                <td class="kk" data-field="kk">${escapeHtml(r[1])}</td>
+                <td><span class="pos-tag" style="color:var(--pos-${posClass(r[2])});background:var(--pos-${posClass(r[2])}-bg)">${escapeHtml(r[2])}</span></td>
+                <td class="zh" data-field="zh">${escapeHtml(r[3])}</td>
+                <td class="example"><span data-field="example">${escapeHtml(r[4])}</span> ${speakBtnHtml(r[4], 'speak-btn-sm')}</td>
+                <td class="colloc" data-field="colloc">${escapeHtml(r[5] || '')}</td>
+              </tr>`;
+  }
+  function categoryHtml(cat, i, tid, list) {
     const numMatch = cat.name.match(/^(\d+)\.\s*(.*)$/);
     const num = numMatch ? numMatch[1] : (i + 1);
     const restName = numMatch ? numMatch[2] : cat.name;
-
-    section.innerHTML = `
+    return `
+    <section class="category" id="cat-${tid}-${i}">
       <div class="category-head">
         <span class="category-num">${num.toString().padStart(2, '0')}</span>
         <h2>${escapeHtml(restName)}</h2>
-        <span class="category-count">${cat.rows.length} 筆</span>
+        <span class="category-count">${list.length} 筆</span>
       </div>
       <div class="table-wrap">
         <table>
@@ -1265,22 +1295,12 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
             <th>Example</th>
             <th>常見搭配</th>
           </tr></thead>
-          <tbody>
-            ${cat.rows.map((r, j) => `
-              <tr class="row" data-idx="c${i}-${j}" data-search="${escapeHtml((r[0]+' '+r[3]+' '+r[4]+' '+(r[5]||'')).toLowerCase())}">
-                <td class="word"><span data-field="word">${escapeHtml(r[0])}</span> ${speakBtnHtml(r[0])}</td>
-                <td class="kk" data-field="kk">${escapeHtml(r[1])}</td>
-                <td><span class="pos-tag" style="color:var(--pos-${posClass(r[2])});background:var(--pos-${posClass(r[2])}-bg)">${escapeHtml(r[2])}</span></td>
-                <td class="zh" data-field="zh">${escapeHtml(r[3])}</td>
-                <td class="example"><span data-field="example">${escapeHtml(r[4])}</span> ${speakBtnHtml(r[4], 'speak-btn-sm')}</td>
-                <td class="colloc" data-field="colloc">${escapeHtml(r[5] || '')}</td>
-              </tr>`).join('')}
+          <tbody>${list.map(([r, j]) => rowHtml(r, i, j)).join('')}
           </tbody>
         </table>
       </div>
-    `;
-    content.appendChild(section);
-  });
+    </section>`;
+  }
 
   // Sentence bank
   const sbSection = document.createElement('section');
@@ -1301,11 +1321,9 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
         </div>`).join('')}
     </div>
   `;
-  content.appendChild(sbSection);
 
-  // Scroll spy
-  const navLinks = Array.from(navList.querySelectorAll('a'));
-  const sections = Array.from(document.querySelectorAll('.category'));
+
+  let navLinks = [], sections = [];
   const io = new IntersectionObserver((entries) => {
     entries.forEach(entry => {
       const link = navLinks.find(l => l.dataset.target === entry.target.id);
@@ -1316,12 +1334,83 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
       }
     });
   }, { rootMargin: '-10% 0px -70% 0px' });
-  sections.forEach(s => io.observe(s));
+
+  function renderBrowse() {
+    io.disconnect();
+    content.querySelectorAll(':scope > .tier-block').forEach(el => el.remove());
+    navList.innerHTML = '';
+    const frag = document.createDocumentFragment();
+    TIERS.forEach(tier => {
+      const perCat = data.categories.map((cat, i) => cat.rows.map((r, j) => [r, j]).filter(([r]) => tierOf(r[0]) === tier.id));
+      const total = perCat.reduce((n, l) => n + l.length, 0);
+      const block = document.createElement('div');
+      block.className = 'tier-block tier-' + tier.id;
+      block.innerHTML = `
+        <div class="tier-head category" id="tier-${tier.id}">
+          <h2>${tier.name}</h2><span class="category-count">${total} 筆</span>
+          <span class="tier-desc">${tier.desc}</span>
+        </div>` +
+        (total ? perCat.map((list, i) => list.length ? categoryHtml(data.categories[i], i, tier.id, list) : '').join('')
+               : `<p class="tier-empty">${tier.id === 'new' ? '全部都背熟了！' : '還沒有字。在單字下面點「' + tier.short + '」就會移到這裡。'}</p>`);
+      frag.appendChild(block);
+      const li = document.createElement('li');
+      li.className = 'nav-tier tier-' + tier.id;
+      li.innerHTML = `<a href="#tier-${tier.id}" data-target="tier-${tier.id}"><span>${tier.name}</span><span class="nav-count">${total}</span></a>`;
+      navList.appendChild(li);
+      perCat.forEach((list, i) => {
+        if (!list.length) return;
+        const sub = document.createElement('li');
+        sub.className = 'nav-sub';
+        sub.innerHTML = `<a href="#cat-${tier.id}-${i}" data-target="cat-${tier.id}-${i}"><span>${escapeHtml(data.categories[i].name)}</span><span class="nav-count">${list.length}</span></a>`;
+        navList.appendChild(sub);
+      });
+    });
+    content.insertBefore(frag, sbSection.parentNode === content ? sbSection : null);
+    if (sbSection.parentNode !== content) content.appendChild(sbSection);
+    const sbLi = document.createElement('li');
+    sbLi.className = 'nav-tier';
+    sbLi.innerHTML = '<a href="#cat-sentence-bank" data-target="cat-sentence-bank"><span>Sentence Bank（高分句型）</span><span class="nav-count">' + data.sentenceBank.length + '</span></a>';
+    navList.appendChild(sbLi);
+    navLinks = Array.from(navList.querySelectorAll('a'));
+    sections = Array.from(document.querySelectorAll('.category'));
+    sections.forEach(s => io.observe(s));
+  }
+  renderBrowse();
+
+  // 點字下面的「不熟／有用／沒用」換分類
+  let toastEl = null, toastTimer = 0;
+  function toast(html, undo) {
+    if (toastEl) toastEl.remove();
+    clearTimeout(toastTimer);
+    toastEl = document.createElement('div');
+    toastEl.className = 'tier-toast';
+    toastEl.innerHTML = '<span>' + html + '</span>' + (undo ? '<button type="button">復原</button>' : '');
+    if (undo) toastEl.querySelector('button').onclick = () => { undo(); toastEl.remove(); toastEl = null; };
+    document.body.appendChild(toastEl);
+    toastTimer = setTimeout(() => { if (toastEl) { toastEl.remove(); toastEl = null; } }, 4000);
+  }
+  function moveWord(w, t) {
+    const y = window.scrollY;
+    setTier(w, t);
+    renderBrowse();
+    runSearch();
+    if (window.essayBadgeRefresh) window.essayBadgeRefresh();
+    window.scrollTo(0, y);
+  }
+  content.addEventListener('click', (e) => {
+    const btn = e.target.closest('.tier-pick button');
+    if (!btn) return;
+    e.stopPropagation();
+    const w = btn.parentNode.dataset.w, t = btn.dataset.tier, prev = tierOf(w);
+    if (t === prev) return;
+    moveWord(w, t);
+    const name = TIERS.find(x => x.id === t).name;
+    toast('「' + escapeHtml(w) + '」移到 ' + name, () => moveWord(w, prev));
+  });
 
   // ---- Search ----
   const searchInput = document.getElementById('searchInput');
   const resultCount = document.getElementById('resultCount');
-  const allRows = Array.from(document.querySelectorAll('.row'));
 
   function rawFieldsFor(row) {
     const idx = row.dataset.idx;
@@ -1366,8 +1455,12 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
           applyHighlight(row, q);
         }
       });
+      if (sec.classList.contains('tier-head')) return;
       sec.classList.toggle('hidden', !sectionHasMatch);
       if (sectionHasMatch) anyVisible = true;
+    });
+    content.querySelectorAll(':scope > .tier-block').forEach(bl => {
+      bl.classList.toggle('hidden', !!q && !bl.querySelector('.category:not(.tier-head):not(.hidden)'));
     });
     emptyState.style.display = anyVisible ? 'none' : 'block';
     resultCount.textContent = q ? `找到 ${total} 筆符合「${searchInput.value.trim()}」` : '';
@@ -1919,6 +2012,7 @@ function famWireBackup() {
   const cfg = {
     types: { word: true, phrase: true, sentence: true },
     cats: new Set(CATEGORY_NAMES),
+    tiers: new Set(['new', 'useful']),
     mode: 'flashcard',
     scope: 'due',
     count: 20,
@@ -1930,6 +2024,7 @@ function famWireBackup() {
     return CARDS.filter(c => {
       if (!cfg.types[c.type]) return false;
       if (c.type !== 'sentence' && !cfg.cats.has(c.category)) return false;
+      if (c.type !== 'sentence' && !cfg.tiers.has(window.essayTierOf ? window.essayTierOf(c.word) : 'new')) return false;
       if (needsBlank && c.type === 'sentence') return false;
       if (needsBlank && !findBlank(c)) return false;
       return true;
@@ -2000,6 +2095,16 @@ function famWireBackup() {
             ${CATEGORY_NAMES.map(name => `
               <label class="chip ${cfg.cats.has(name) ? 'checked' : ''}" data-cat="${escapeHtml(name)}">
                 <input type="checkbox" ${cfg.cats.has(name) ? 'checked' : ''}>${escapeHtml(catShort(name))}
+              </label>`).join('')}
+          </div>
+        </div>
+
+        <div class="study-section">
+          <p class="study-section-title">熟悉分類</p>
+          <div class="chip-group" id="tierGroup">
+            ${(window.ESSAY_TIERS || []).map(t => `
+              <label class="chip ${cfg.tiers.has(t.id) ? 'checked' : ''}" data-tier="${t.id}">
+                <input type="checkbox" ${cfg.tiers.has(t.id) ? 'checked' : ''}>${t.name}<span class="chip-count">${CARDS.filter(c => c.type !== 'sentence' && (window.essayTierOf ? window.essayTierOf(c.word) : 'new') === t.id).length}</span>
               </label>`).join('')}
           </div>
         </div>
@@ -2090,6 +2195,13 @@ function famWireBackup() {
       inp.addEventListener('change', () => {
         const name = inp.closest('.chip').dataset.cat;
         if (inp.checked) cfg.cats.add(name); else cfg.cats.delete(name);
+        renderSetup();
+      });
+    });
+    document.querySelectorAll('#tierGroup .chip input').forEach(inp => {
+      inp.addEventListener('change', () => {
+        const t = inp.closest('.chip').dataset.tier;
+        if (inp.checked) cfg.tiers.add(t); else cfg.tiers.delete(t);
         renderSetup();
       });
     });
@@ -2777,8 +2889,11 @@ function famWireBackup() {
     setTimeout(() => refresh(true), 0);
     return { refresh };
   }
-  famBadgeSetup({ statOf, resolve: k => _faMap.get(k) || null, qzKey: QZ_STORE_KEY,
-    slots: () => [...document.querySelectorAll('#content .row')].map((r, i) => [r.matches('tr') ? r.querySelector('td.word') : r, CARDS[i]]) });
+  // 瀏覽頁的列會依熟悉分類重新排序，所以用 data-idx（c分類-列／s句子）對回卡片，不能用順序
+  const _rowCard = new Map(); { let k = 0; data.categories.forEach((c, ci) => c.rows.forEach((r, ri) => _rowCard.set('c' + ci + '-' + ri, CARDS[k++]))); data.sentenceBank.forEach((x, si) => _rowCard.set('s' + si, CARDS[k++])); }
+  const _badges = famBadgeSetup({ statOf, resolve: k => _faMap.get(k) || null, qzKey: QZ_STORE_KEY,
+    slots: () => [...document.querySelectorAll('#content .row')].map(r => [r.matches('tr') ? r.querySelector('td.word') : r, _rowCard.get(r.dataset.idx)]) });
+  window.essayBadgeRefresh = () => _badges.refresh(true);
 })();
 </script>
 
@@ -3126,7 +3241,10 @@ body.qz-open { overflow: hidden; }
     items.push({ id: word + '|' + zh, g: 'c' + i, term: word, alts: b ? [b.hit] : [], zh, pos: pos === 'phrase' ? '片語' : pos, kk: kk && kk !== '—' ? kk : '',
       exFront: b ? b.front : '', exFull: ex || '', exHi: b ? b.hit : word, exZh: exZh || '', note: colloc || '' });
   }));
-  return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn' };
+  const tier = it => window.essayTierOf ? window.essayTierOf(it.term) : 'new';   // 熟悉分類（瀏覽頁設定，沒標過的算不熟）
+  return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn',
+    filters: [{ key: 'onlyNew', label: '只練「不熟」', fn: it => tier(it) === 'new' },
+              { key: 'skipMeh', label: '略過「熟・沒什麼用」', fn: it => tier(it) !== 'meh' }] };
 })();
   if (!A || !A.items || !A.items.length) return;
   const KEY = 'qz.' + A.app + '.v1';
@@ -3588,7 +3706,7 @@ body.qz-open { overflow: hidden; }
 <button type="button" class="pwa-toast pwa-update" id="pwaUpdate" hidden>有新版本 · 點這裡更新（紀錄都會保留）</button>
 <script>
 (function () {
-  const BUILT = "20261227181809";   // 這一版的版本號；version.json 比它新就代表網站上有新版
+  const BUILT = "20261227204035";   // 這一版的版本號；version.json 比它新就代表網站上有新版
   const toast = msg => { const t = document.getElementById("pwaToast"); t.textContent = msg; t.hidden = false; setTimeout(() => t.hidden = true, 4000); };
   const footer = document.querySelector(".sidebar-footer") || document.getElementById("footer");
   const status = document.createElement("span"); status.className = "pwa-status";

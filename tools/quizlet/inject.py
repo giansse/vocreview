@@ -40,7 +40,10 @@ ESSAY = r"""function () {
     items.push({ id: word + '|' + zh, g: 'c' + i, term: word, alts: b ? [b.hit] : [], zh, pos: pos === 'phrase' ? '片語' : pos, kk: kk && kk !== '—' ? kk : '',
       exFront: b ? b.front : '', exFull: ex || '', exHi: b ? b.hit : word, exZh: exZh || '', note: colloc || '' });
   }));
-  return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn' };
+  const tier = it => window.essayTierOf ? window.essayTierOf(it.term) : 'new';   // 熟悉分類（瀏覽頁設定，沒標過的算不熟）
+  return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn',
+    filters: [{ key: 'onlyNew', label: '只練「不熟」', fn: it => tier(it) === 'new' },
+              { key: 'skipMeh', label: '略過「熟・沒什麼用」', fn: it => tier(it) !== 'meh' }] };
 }"""
 
 UNITS = r"""function () {
