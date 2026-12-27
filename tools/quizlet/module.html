@@ -502,6 +502,7 @@ body.qz-open { overflow: hidden; }
         ${F.flipped ? '' : `<span class="qz-hint">點卡片翻面</span>`}
       </div>
       <div class="qz-sort"><button type="button" class="s" id="qzStill">✗ 還在學</button><button type="button" class="k" id="qzKnow">✓ 會了</button></div>
+      ${A.cardExtra ? A.cardExtra(it) : ''}
       <p class="qz-keys">空白鍵翻面　←／→ 還在學／會了　手機可左右滑動</p>
     </div>`;
     wireHeader();

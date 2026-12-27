@@ -42,6 +42,7 @@ ESSAY = r"""function () {
   }));
   const tier = it => window.essayTierOf ? window.essayTierOf(it.term) : 'new';   // 熟悉分類（瀏覽頁設定，沒標過的算不熟）
   return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn',
+    cardExtra: it => window.essayTierPickHtml ? window.essayTierPickHtml(it.term, true) : '',   // 單字卡下面直接改熟悉分類
     filters: [{ key: 'onlyNew', label: '只練「不熟」', fn: it => tier(it) === 'new' },
               { key: 'skipMeh', label: '略過「熟・沒什麼用」', fn: it => tier(it) !== 'meh' }] };
 }"""
