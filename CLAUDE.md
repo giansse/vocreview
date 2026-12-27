@@ -31,7 +31,7 @@
 
 - 三份 artifact 都內嵌了「單字卡／學習（Quizlet 式）」模組（`<style id="qz-style">` 到 `window.QZ = {…};` 那段）。改 artifact 時保留它；要更新模組本身，改 `tools/quizlet/module.html`，再用 `python3 tools/quizlet/inject.py <4500|essay|units> <來源.html> <輸出.html>` 重新注入（會先移除舊的那段），發布 artifact 後照上面流程同步。
 
-- 作文 app 的「熟悉分類」（不熟／熟・有用／熟・沒什麼用）是使用者在瀏覽頁自己點的，存在手機 localStorage 的 `essay.tier.v1`（以小寫單字為 key，會跟著備份）。沒標過的字一律算「不熟」，所以新加的字不用特別處理，照原本 20 個主題分類放就好；主題分類會變成三大類底下的小分類。
+- 作文 app 的「熟悉分類」（不熟／熟・有用／熟・沒什麼用）是使用者在瀏覽頁或「分類卡」（側欄按鈕，獨立於測驗用的單字卡）自己點的，存在手機 localStorage 的 `essay.tier.v1`（以小寫單字為 key，會跟著備份）。沒標過的字一律算「不熟」，所以新加的字不用特別處理，照原本 20 個主題分類放就好；主題分類會變成三大類底下的小分類。
 
 - `sources/*.html` 必須是完整 HTML（有 `</head>` 和 `</body>`）；用 `path: "index.html"` 讀出來的就是。`build.py` 遇到不完整的檔案會直接停下。
 - 新增 app：在 `tools/build.py` 的 `APPS` 加一筆，建立資料夾、`manifest.webmanifest` 和三個 icon（180 / 192 / 512 px），再把網址補進 README 和上表。

@@ -1165,6 +1165,7 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
     try { localStorage.setItem(TIER_KEY, JSON.stringify(tierMap)); } catch (e) {}
   }
   window.essayTierOf = tierOf;
+  window.essaySetTier = (w, t) => { setTier(w, t); renderBrowse(); runSearch(); if (window.essayBadgeRefresh) window.essayBadgeRefresh(); };
   function tierPickHtml(w, big) {
     const t = tierOf(w);
     return `<div class="tier-pick${big ? ' lg' : ''}" data-w="${escapeHtml(w)}">${big ? '<span class="tier-lbl">熟悉分類</span>' : ''}${TIERS.map(x => `<button type="button" class="tier-${x.id}${x.id === t ? ' on' : ''}" data-tier="${x.id}" title="移到「${x.name}」">${big ? x.name : x.short}</button>`).join('')}</div>`;
@@ -1495,6 +1496,138 @@ td.colloc:empty::after { content: "—"; color: var(--border); font-style: norma
       searchInput.focus();
     }
   });
+})();
+</script>
+
+<script>
+/* ---------- 分類卡：一張張看字，分到 不熟／熟・有用／熟・沒什麼用（只改分類，不算測驗、不影響熟悉度） ---------- */
+(function () {
+  const data = JSON.parse(document.getElementById('vocab-data').textContent);
+  const TIERS = window.ESSAY_TIERS, tierOf = window.essayTierOf;
+  if (!TIERS || !tierOf) return;
+  const ALL = [];
+  data.categories.forEach((c, ci) => c.rows.forEach(r => ALL.push({ w: r[0], kk: r[1] && r[1] !== '—' ? r[1] : '', pos: r[2], zh: r[3], ex: r[4], colloc: r[5] || '', exZh: r[6] || '', ci })));
+  const catName = ci => { const n = data.categories[ci].name; const m = n.match(/（([^）]+)）/); return (ci + 1) + '. ' + (m ? m[1] : n.replace(/^\d+\.\s*/, '')); };
+  const esc = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const css = document.createElement('style');
+  css.textContent = `
+  .srt-tiers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .srt-tiers button { padding: 14px 6px; border-radius: 14px; font: inherit; font-weight: 700; font-size: 0.92rem; cursor: pointer; border: 2px solid var(--tier-c); color: var(--tier-c); background: var(--surface); }
+  .srt-tiers button:hover, .srt-tiers button.cur { background: var(--tier-c); color: #fff; }
+  .srt-tiers .k { display: block; font-size: 0.66rem; font-weight: 500; opacity: 0.75; margin-top: 3px; }
+  .srt-opt { display: flex; flex-wrap: wrap; gap: 8px; }
+  .srt-opt label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); font-size: 0.85rem; cursor: pointer; }
+  .srt-opt label.on { border-color: var(--tier-c, var(--accent)); background: var(--accent-soft); font-weight: 700; }
+  .srt-opt input { margin: 0; }
+  .srt-sel { width: 100%; padding: 9px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--ink); font: inherit; }
+  .srt-now { font-size: 0.75rem; color: var(--ink-faint); }
+  .srt-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; text-align: center; }
+  .srt-sum div { padding: 12px 4px; border-radius: 12px; background: var(--surface-2); border-top: 4px solid var(--tier-c); }
+  .srt-sum b { display: block; font-size: 1.4rem; }`;
+  document.head.appendChild(css);
+
+  const root = document.createElement('div');
+  root.className = 'qz-overlay'; root.id = 'srtRoot'; root.hidden = true;
+  document.body.appendChild(root);
+  const S = { from: new Set(['new']), cat: 'all', shuffle: false, deck: [], i: 0, flipped: false, hist: [], moved: { new: 0, useful: 0, meh: 0 } };
+  const bar = (title, back) => `<div class="qz-bar"><h2>${title}</h2>${back ? '<button class="qz-btn" type="button" id="srtHome">回選單</button>' : ''}<button class="qz-x" type="button" id="srtClose" aria-label="關閉">✕</button></div>`;
+  function wireBar() {
+    root.querySelector('#srtClose').onclick = close;
+    const h = root.querySelector('#srtHome'); if (h) h.onclick = renderHome;
+  }
+  const pool = () => ALL.filter(it => S.from.has(tierOf(it.w)) && (S.cat === 'all' || String(it.ci) === S.cat));
+
+  function renderHome() {
+    const n = pool().length;
+    root.innerHTML = `<div class="qz-wrap">${bar('分類卡')}
+      <div class="qz-card"><p class="qz-h"><span>一張一張看，把每個字分到「不熟／熟・有用／熟・沒什麼用」。這裡只改分類，不算測驗，也不影響熟悉度；要測自己會不會，請用背誦模式或單字卡／學習。</span></p></div>
+      <div class="qz-card"><p class="qz-h"><span>要整理哪一類的字</span></p>
+        <div class="srt-opt">${TIERS.map(t => `<label class="tier-${t.id}${S.from.has(t.id) ? ' on' : ''}"><input type="checkbox" data-from="${t.id}" ${S.from.has(t.id) ? 'checked' : ''}>${t.name}<span class="srt-now">${ALL.filter(it => tierOf(it.w) === t.id).length}</span></label>`).join('')}</div></div>
+      <div class="qz-card"><p class="qz-h"><span>主題</span></p>
+        <select class="srt-sel" id="srtCat"><option value="all">全部主題</option>${data.categories.map((c, ci) => `<option value="${ci}"${S.cat === String(ci) ? ' selected' : ''}>${esc(catName(ci))}</option>`).join('')}</select>
+        <div class="srt-opt" style="margin-top:10px"><label class="${S.shuffle ? 'on' : ''}"><input type="checkbox" id="srtShuf" ${S.shuffle ? 'checked' : ''}>隨機順序</label></div></div>
+      <button class="qz-primary" type="button" id="srtGo" ${n ? '' : 'disabled'}>${n ? `開始分類（${n} 張）` : '這個範圍沒有字'}</button>
+    </div>`;
+    wireBar();
+    root.querySelectorAll('[data-from]').forEach(cb => cb.onchange = () => { if (cb.checked) S.from.add(cb.dataset.from); else S.from.delete(cb.dataset.from); renderHome(); });
+    root.querySelector('#srtCat').onchange = e => { S.cat = e.target.value; renderHome(); };
+    root.querySelector('#srtShuf').onchange = e => { S.shuffle = e.target.checked; renderHome(); };
+    root.querySelector('#srtGo').onclick = start;
+  }
+  function start() {
+    let d = pool();
+    if (S.shuffle) for (let i = d.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [d[i], d[j]] = [d[j], d[i]]; }
+    S.deck = d; S.i = 0; S.flipped = false; S.hist = []; S.moved = { new: 0, useful: 0, meh: 0 };
+    renderCard();
+  }
+  function renderCard() {
+    if (S.i >= S.deck.length) return renderEnd();
+    const it = S.deck[S.i], cur = tierOf(it.w);
+    const pct = (S.i / S.deck.length * 100).toFixed(1);
+    root.innerHTML = `<div class="qz-wrap">${bar('分類卡', true)}
+      <div class="qz-top"><span class="qz-count">${S.i + 1} / ${S.deck.length}</span><div class="qz-big"><i class="p" style="width:${pct}%"></i></div>${S.hist.length ? '<button class="qz-btn undo" type="button" id="srtUndo">← 上一張</button>' : ''}</div>
+      <div class="qz-fc" id="srtCard" role="button" tabindex="0">
+        <span class="qz-side">${esc(catName(it.ci))}</span>
+        <div class="qz-term">${esc(it.w)} <button type="button" class="speak-btn" data-speak="${esc(it.w)}" title="朗讀英文">🔊</button></div>
+        ${it.kk ? `<div class="qz-kk">${esc(it.kk)}</div>` : ''}
+        ${S.flipped ? `<div class="qz-zh"><span class="qz-pos">${esc(it.pos)}</span>${esc(it.zh)}</div>
+          <div class="qz-ex">${esc(it.ex)}</div>${it.exZh ? `<div class="qz-note">${esc(it.exZh)}</div>` : ''}${it.colloc ? `<div class="qz-note">${esc(it.colloc)}</div>` : ''}`
+          : '<span class="qz-hint">想想看意思，點卡片看中文和例句（不翻也可以直接分）</span>'}
+      </div>
+      <p class="srt-now" style="text-align:center;margin:0">目前在：${TIERS.find(t => t.id === cur).name}</p>
+      <div class="srt-tiers">${TIERS.map((t, k) => `<button type="button" class="tier-${t.id}${t.id === cur ? ' cur' : ''}" data-tier="${t.id}">${t.name}<span class="k">${k + 1}</span></button>`).join('')}</div>
+      <div class="qz-row"><button class="qz-btn" type="button" id="srtSkip">跳過（不改）</button></div>
+      <p class="qz-keys">空白鍵翻面　1／2／3 分類　→ 跳過</p>
+    </div>`;
+    wireBar();
+    root.querySelector('#srtCard').onclick = e => { if (e.target.closest('.speak-btn')) return; S.flipped = !S.flipped; renderCard(); };
+    root.querySelectorAll('[data-tier]').forEach(b => b.onclick = () => pick(b.dataset.tier));
+    root.querySelector('#srtSkip').onclick = () => pick(null);
+    const u = root.querySelector('#srtUndo'); if (u) u.onclick = undo;
+  }
+  function pick(t) {
+    const it = S.deck[S.i], prev = tierOf(it.w);
+    S.hist.push({ w: it.w, prev, t });
+    if (t && t !== prev) { window.essaySetTier(it.w, t); S.moved[t]++; }
+    S.i++; S.flipped = false; renderCard();
+  }
+  function undo() {
+    const h = S.hist.pop(); if (!h) return;
+    if (h.t && h.t !== h.prev) { window.essaySetTier(h.w, h.prev); S.moved[h.t]--; }
+    S.i--; S.flipped = false; renderCard();
+  }
+  function renderEnd() {
+    root.innerHTML = `<div class="qz-wrap">${bar('分類卡', true)}
+      <div class="qz-card"><p class="qz-h"><span>這一輪看完了（${S.deck.length} 張），這次移動了：</span></p>
+        <div class="srt-sum">${TIERS.map(t => `<div class="tier-${t.id}"><b>${S.moved[t.id]}</b>移到${t.name}</div>`).join('')}</div></div>
+      <div class="qz-card"><p class="qz-h"><span>現在各類有幾個字</span></p>
+        <div class="srt-sum">${TIERS.map(t => `<div class="tier-${t.id}"><b>${ALL.filter(it => tierOf(it.w) === t.id).length}</b>${t.name}</div>`).join('')}</div></div>
+      <div class="qz-row">${S.hist.length ? '<button class="qz-btn undo" type="button" id="srtUndo">← 上一張</button>' : ''}<button class="qz-primary" type="button" id="srtAgain">回選單</button></div>
+    </div>`;
+    wireBar();
+    root.querySelector('#srtAgain').onclick = renderHome;
+    const u = root.querySelector('#srtUndo'); if (u) u.onclick = undo;
+  }
+  function open() { renderHome(); root.hidden = false; document.body.classList.add('qz-open'); root.scrollTop = 0; }
+  function close() { root.hidden = true; document.body.classList.remove('qz-open'); }
+  document.addEventListener('keydown', e => {
+    if (root.hidden || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '')) return;
+    if (e.key === 'Escape') return close();
+    if (!root.querySelector('#srtCard')) return;
+    if (e.key === ' ') { e.preventDefault(); S.flipped = !S.flipped; renderCard(); }
+    else if (e.key >= '1' && e.key <= '3') pick(TIERS[+e.key - 1].id);
+    else if (e.key === 'ArrowRight') pick(null);
+    else if (e.key === 'ArrowLeft' && S.hist.length) undo();
+  });
+  setTimeout(() => {
+    const anchor = document.getElementById('studyModeBtn'); if (!anchor) return;
+    let last = anchor; while (last.nextElementSibling && last.nextElementSibling.classList.contains('study-toggle-btn')) last = last.nextElementSibling;
+    const b = document.createElement('button'); b.type = 'button'; b.id = 'srtOpen';
+    b.className = (anchor.className || '').replace(/\bactive\b/, '') + ' qz-entry';
+    b.innerHTML = '<span>分類卡</span><span class="qz-entry-sub">（不熟／熟・有用／熟・沒什麼用）</span>';
+    b.onclick = open; last.insertAdjacentElement('afterend', b);
+  }, 0);
+  window.essaySort = { open, get S() { return S; } };   // 自動測試用
 })();
 </script>
 
@@ -2380,8 +2513,7 @@ function famWireBackup() {
           <button class="rate-btn" data-rate="1" type="button">🙂 有印象</button>
           <button class="rate-btn" data-rate="2" type="button">😎 記得</button>
         </div>
-      </div>
-      ${window.essayTierPickHtml ? window.essayTierPickHtml(card.word, true) : ''}`;
+      </div>`;
   }
 
   // 例句挖空：片語的每一段（含介系詞）都換成空格
@@ -3253,7 +3385,6 @@ body.qz-open { overflow: hidden; }
   }));
   const tier = it => window.essayTierOf ? window.essayTierOf(it.term) : 'new';   // 熟悉分類（瀏覽頁設定，沒標過的算不熟）
   return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn',
-    cardExtra: it => window.essayTierPickHtml ? window.essayTierPickHtml(it.term, true) : '',   // 單字卡下面直接改熟悉分類
     filters: [{ key: 'onlyNew', label: '只練「不熟」', fn: it => tier(it) === 'new' },
               { key: 'skipMeh', label: '略過「熟・沒什麼用」', fn: it => tier(it) !== 'meh' }] };
 })();
@@ -3718,7 +3849,7 @@ body.qz-open { overflow: hidden; }
 <button type="button" class="pwa-toast pwa-update" id="pwaUpdate" hidden>有新版本 · 點這裡更新（紀錄都會保留）</button>
 <script>
 (function () {
-  const BUILT = "20261227205118";   // 這一版的版本號；version.json 比它新就代表網站上有新版
+  const BUILT = "20261227210736";   // 這一版的版本號；version.json 比它新就代表網站上有新版
   const toast = msg => { const t = document.getElementById("pwaToast"); t.textContent = msg; t.hidden = false; setTimeout(() => t.hidden = true, 4000); };
   const footer = document.querySelector(".sidebar-footer") || document.getElementById("footer");
   const status = document.createElement("span"); status.className = "pwa-status";
