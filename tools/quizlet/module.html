@@ -498,7 +498,7 @@ body.qz-open { overflow: hidden; }
       <div class="qz-top"><span class="qz-count">${F.i + 1} / ${F.deck.length}</span>${bar({ m: F.know.length, l: F.still.length, t: F.deck.length })}${F.hist.length ? '<button class="qz-btn undo" type="button" id="qzUndo">← 上一張</button>' : ''}</div>
       <div class="qz-tally"><span class="s">還在學 ${F.still.length}</span><span class="k">會了 ${F.know.length}</span></div>
       <div class="qz-fc${F.flipped ? ' flip' : ''}" id="qzCard" role="button" tabindex="0" aria-label="翻面">
-        <span class="qz-side">${showEn ? 'ENGLISH' : '中文'}</span>${face}
+        <span class="qz-side">${showEn ? 'ENGLISH' : '中文'}</span>${A.cardCorner ? A.cardCorner(it) : ''}${face}
         ${F.flipped ? '' : `<span class="qz-hint">點卡片翻面</span>`}
       </div>
       <div class="qz-sort"><button type="button" class="s" id="qzStill">✗ 還在學</button><button type="button" class="k" id="qzKnow">✓ 會了</button></div>
@@ -508,7 +508,7 @@ body.qz-open { overflow: hidden; }
     wireHeader();
     const card = $('#qzCard');
     let sx = null, moved = false;
-    card.onclick = e => { if (e.target.closest('[data-say]') || moved) return; F.flipped = !F.flipped; renderFlash(); };
+    card.onclick = e => { if (e.target.closest('[data-say]') || e.target.closest('[data-star]') || moved) return; F.flipped = !F.flipped; renderFlash(); };
     card.addEventListener('touchstart', e => { sx = e.touches[0].clientX; moved = false; }, { passive: true });
     card.addEventListener('touchmove', e => { if (sx == null) return; const dx = e.touches[0].clientX - sx; if (Math.abs(dx) > 12) { moved = true; card.style.transform = `translateX(${dx}px) rotate(${dx / 30}deg)`; card.classList.toggle('go-k', dx > 60); card.classList.toggle('go-s', dx < -60); } }, { passive: true });
     card.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; card.style.transform = ''; if (dx > 70) flashSort(true); else if (dx < -70) flashSort(false); else setTimeout(() => moved = false, 0); });

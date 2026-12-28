@@ -42,7 +42,9 @@ ESSAY = r"""function () {
   }));
   const tier = it => window.essayTierOf ? window.essayTierOf(it.term) : 'new';   // 熟悉分類（瀏覽頁設定，沒標過的算不熟）
   return { app: 'essay', title: '作文單字庫', groupLabel: '分類', groups, items, anchor: '#studyModeBtn',
-    filters: [{ key: 'onlyNew', label: '只練「不熟」', fn: it => tier(it) === 'new' },
+    cardCorner: it => window.essayStarHtml ? window.essayStarHtml(it.term, 'corner') : '',   // 單字卡右上角的星號
+    filters: [{ key: 'onlyStar', label: '只練星號 ★', fn: it => !!(window.essayStar && window.essayStar.has(it.term)) },
+              { key: 'onlyNew', label: '只練「不熟」', fn: it => tier(it) === 'new' },
               { key: 'skipMeh', label: '略過「熟・沒什麼用」', fn: it => tier(it) !== 'meh' }] };
 }"""
 
